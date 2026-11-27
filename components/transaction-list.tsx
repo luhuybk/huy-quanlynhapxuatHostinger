@@ -23,7 +23,7 @@ import {
 import { Check, Minus, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { zoneColor } from "@/lib/zone-colors";
-import { compareZoneCode } from "@/lib/sku-label";
+import { compareZoneCode, skuDisplayName } from "@/lib/sku-label";
 import { ConfirmDeleteButton } from "@/components/confirm-delete-button";
 import { ListSummary, type SummaryStat } from "@/components/list-summary";
 import { SortHeader } from "@/components/sort-header";
@@ -454,7 +454,7 @@ export function TransactionList({
         settled: editing.settled,
         items: editing.items.map((it) => ({
           skuId: it.sku.id,
-          skuName: it.sku.name,
+          skuName: skuDisplayName(it.sku),
           brandId: it.sku.brandId,
           unitsPerCase: it.sku.unitsPerCase,
           unitType: it.unitType as "CASE" | "UNIT",
@@ -858,7 +858,7 @@ export function TransactionList({
                             {it.sku.zone.code}
                           </span>
                         )}
-                        {it.sku.name}
+                        {skuDisplayName(it.sku)}
                       </p>
                       <p className="text-muted-foreground">{it.sku.brand.name}</p>
                     </div>
@@ -935,7 +935,7 @@ export function TransactionList({
                             <span className="text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell>{it.sku.name}</TableCell>
+                        <TableCell>{skuDisplayName(it.sku)}</TableCell>
                         <TableCell className="font-medium">{it.quantityInput}</TableCell>
                         <TableCell>
                           {it.unitType === "CASE" ? "Thùng" : "Lẻ"}

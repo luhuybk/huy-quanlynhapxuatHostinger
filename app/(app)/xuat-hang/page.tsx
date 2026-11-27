@@ -58,6 +58,7 @@ export default async function ExportPage({
     id: s.id,
     code: s.code,
     name: s.name,
+    size: s.size,
     brandId: s.brandId,
     brandName: s.brand.name,
     unitsPerCase: s.unitsPerCase,

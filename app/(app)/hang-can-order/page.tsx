@@ -44,6 +44,7 @@ export default async function OrderPage({
     id: s.id,
     code: s.code,
     name: s.name,
+    size: s.size,
     brandId: s.brandId,
     brandName: s.brand.name,
     unitsPerCase: s.unitsPerCase,

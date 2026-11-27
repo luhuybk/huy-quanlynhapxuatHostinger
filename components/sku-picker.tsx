@@ -5,6 +5,7 @@ import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { zoneColor } from "@/lib/zone-colors";
+import { skuDisplayName } from "@/lib/sku-label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Command,
@@ -19,6 +20,7 @@ export type SkuOption = {
   id: string;
   code: string;
   name: string;
+  size?: string | null;
   brandId: string;
   brandName: string;
   unitsPerCase: number;
@@ -57,8 +59,9 @@ export function SkuPicker({
     [skus]
   );
 
+  const q = query.trim().toLowerCase();
   const exactMatch = skus.some(
-    (s) => s.name.toLowerCase() === query.trim().toLowerCase()
+    (s) => s.name.toLowerCase() === q || skuDisplayName(s).toLowerCase() === q
   );
 
   return (
@@ -88,9 +91,10 @@ export function SkuPicker({
             <CommandGroup>
               {sorted
                 .filter((s) =>
-                  query
-                    ? s.name.toLowerCase().includes(query.toLowerCase()) ||
-                      s.code.toLowerCase().includes(query.toLowerCase())
+                  q
+                    ? `${skuDisplayName(s)} ${s.code} ${s.brandName}`
+                        .toLowerCase()
+                        .includes(q)
                     : true
                 )
                 .map((s) => (
@@ -100,7 +104,7 @@ export function SkuPicker({
                     onSelect={() => {
                       onSelect({
                         skuId: s.id,
-                        skuName: s.name,
+                        skuName: skuDisplayName(s),
                         brandId: s.brandId,
                         unitsPerCase: s.unitsPerCase,
                       });
@@ -127,6 +131,11 @@ export function SkuPicker({
                           </span>
                         )}
                         <span className="truncate">{s.name}</span>
+                        {s.size && (
+                          <span className="shrink-0 rounded border px-1 text-xs font-medium">
+                            {s.size}
+                          </span>
+                        )}
                       </span>
                       <span className="text-xs text-muted-foreground">
                         {s.brandName} · {s.code}

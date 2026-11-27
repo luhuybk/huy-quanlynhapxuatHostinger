@@ -43,3 +43,9 @@ export function compareZoneCode(a?: string | null, b?: string | null): number {
   if (!b) return -1;
   return a.localeCompare(b, "vi", { numeric: true, sensitivity: "base" });
 }
+
+// Tên kèm size ("Gôm Shadow - 150ml") cho mọi chỗ chọn/hiện một mã: cùng
+// sản phẩm 2-3 size có tên giống hệt nhau, thiếu size là không phân biệt được.
+export function skuDisplayName(sku: { name: string; size?: string | null }): string {
+  return sku.size ? `${sku.name} - ${sku.size}` : sku.name;
+}
