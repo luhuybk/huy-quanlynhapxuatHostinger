@@ -243,6 +243,24 @@ export async function setSkusSupplierStock(skuIds: string[], outOfStock: boolean
   revalidatePath("/hang-can-order");
 }
 
+// Kiểm kho: nhân viên đánh dấu mã sắp hết / hết trong kho của mình. null =
+// đủ hàng (bỏ đánh dấu). Ghi tên người kiểm để chủ biết ai báo, lúc nào.
+export type StockLevel = "LOW" | "OUT";
+export async function setSkusStockLevel(skuIds: string[], level: StockLevel | null) {
+  const session = await requireAuth();
+  if (skuIds.length === 0) return;
+  if (level !== null && level !== "LOW" && level !== "OUT") throw new Error("Tình trạng không hợp lệ");
+  await prisma.sku.updateMany({
+    where: { id: { in: skuIds } },
+    data: {
+      stockLevel: level,
+      stockCheckAt: level ? new Date() : null,
+      stockCheckBy: level ? session.user.name : null,
+    },
+  });
+  revalidatePath("/hang-can-order");
+}
+
 // Sắp lại thứ tự một nhóm mã (cùng brand + phân loại) mà không đụng tới các
 // mã khác: lấy đúng các "chỗ" sortOrder nhóm đang giữ rồi chia lại theo thứ tự
 // mới. Nhờ vậy thứ tự của brand/nhóm khác (và bảng SKU ở Cài đặt) vẫn nguyên.

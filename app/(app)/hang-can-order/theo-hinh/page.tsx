@@ -13,7 +13,7 @@ export default async function OrderByPicturePage({
   searchParams: Promise<{ brandId?: string }>;
 }) {
   const { brandId } = await searchParams;
-  const [brands, skus, categories] = await Promise.all([
+  const [brands, skus, categories, pending] = await Promise.all([
     prisma.brand.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true } }),
     prisma.sku.findMany({
       orderBy: { sortOrder: "asc" },
@@ -28,10 +28,25 @@ export default async function OrderByPicturePage({
         imageUpdatedAt: true,
         supplierOutOfStock: true,
         supplierStockAt: true,
+        stockLevel: true,
+        stockCheckAt: true,
+        stockCheckBy: true,
       },
     }),
     prisma.category.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true } }),
+    // Mã đang nằm trong một đợt order chưa về kho: hiện "Đang về" để lúc kiểm
+    // kho / order khỏi đặt trùng lần nữa.
+    prisma.vnOrderItem.findMany({
+      where: { skuId: { not: null }, vnOrder: { arrived: false } },
+      select: { skuId: true, vnOrder: { select: { date: true } } },
+    }),
   ]);
+
+  const pendingAt = new Map<string, Date>();
+  for (const p of pending) {
+    const prev = pendingAt.get(p.skuId!);
+    if (!prev || p.vnOrder.date > prev) pendingAt.set(p.skuId!, p.vnOrder.date);
+  }
 
   const catalog: CatalogSku[] = skus.map((s) => ({
     id: s.id,
@@ -44,6 +59,10 @@ export default async function OrderByPicturePage({
     imageUrl: skuImageUrl(s),
     supplierOutOfStock: s.supplierOutOfStock,
     supplierStockAt: s.supplierStockAt?.toISOString() ?? null,
+    stockLevel: s.stockLevel === "LOW" || s.stockLevel === "OUT" ? s.stockLevel : null,
+    stockCheckAt: s.stockCheckAt?.toISOString() ?? null,
+    stockCheckBy: s.stockCheckBy,
+    pendingOrderAt: pendingAt.get(s.id)?.toISOString() ?? null,
   }));
   // Chỉ hiện brand có sản phẩm, kèm số mã để biết brand nào đã có ảnh.
   const brandList = brands

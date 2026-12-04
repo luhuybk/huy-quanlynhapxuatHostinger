@@ -3,14 +3,14 @@
 import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowUpDown, Camera, ClipboardPaste, ImageOff, Minus, PackageCheck, Plus, Search, ShoppingCart } from "lucide-react";
+import { ArrowUpDown, Camera, ClipboardCheck, ClipboardPaste, ImageOff, ListPlus, Minus, PackageCheck, Plus, Search, ShoppingCart, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { CopyOrderDialog } from "@/components/copy-order-dialog";
 import { SupplierStockDialog } from "@/components/supplier-stock-dialog";
 import { CatalogSortGroup } from "@/components/catalog-sort-group";
-import { reorderSkuGroup, setSkusSupplierStock } from "@/lib/actions/catalog";
+import { reorderSkuGroup, setSkusStockLevel, setSkusSupplierStock, type StockLevel } from "@/lib/actions/catalog";
 import { createVnOrder, markVnOrdersOrdered } from "@/lib/actions/vn-orders";
 import { removeSkuImage, setSkuImage } from "@/lib/actions/sku-images";
 import { buildOrderText, formatTotalQty } from "@/lib/order-text";
@@ -30,10 +30,16 @@ export type CatalogSku = {
   // Hãng đang báo hết mã này (cập nhật ở chế độ "Tình trạng hãng").
   supplierOutOfStock: boolean;
   supplierStockAt: string | null;
+  // Kho của mình: nhân viên kiểm kho đánh dấu cạn/hết (chế độ "Kiểm kho").
+  stockLevel: StockLevel | null;
+  stockCheckAt: string | null;
+  stockCheckBy: string | null;
+  // Ngày của đợt order gần nhất chứa mã này mà chưa về kho.
+  pendingOrderAt: string | null;
 };
 
-// Đặt hàng / cập nhật còn-hết bên hãng / sắp xếp thứ tự hiển thị.
-type Mode = "order" | "stock" | "sort";
+// Đặt hàng / kiểm kho của mình / còn-hết bên hãng / sắp xếp thứ tự hiển thị.
+type Mode = "order" | "check" | "stock" | "sort";
 
 type CatalogCategory = { id: string; name: string };
 // Nhóm giả cho các mã chưa gán phân loại, luôn nằm cuối.
@@ -107,6 +113,7 @@ function CatalogBody({
   const [saved, setSaved] = useState<{ id: string; text: (n: boolean) => string } | null>(null);
   const [mode, setMode] = useState<Mode>("order");
   const [hideOut, setHideOut] = useState(false);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [stockDialog, setStockDialog] = useState(false);
 
   // Bản sao để đổi còn/hết và thứ tự hiện ngay, không chờ server; khi trang
@@ -123,6 +130,12 @@ function CatalogBody({
 
   const brandSkus = useMemo(() => items.filter((s) => s.brandId === brandId), [items, brandId]);
   const outCount = brandSkus.filter((s) => s.supplierOutOfStock).length;
+  const flaggedCount = (list: CatalogSku[]) => list.filter((s) => s.stockLevel).length;
+  const brandFlagged = brandSkus.filter((s) => s.stockLevel);
+  const lowCount = brandFlagged.filter((s) => s.stockLevel === "LOW").length;
+  const totalFlagged = flaggedCount(items);
+  // Mã kho báo cạn/hết mà chưa có trong đơn đang soạn (hãng hết thì không đặt được).
+  const flaggedToAdd = brandFlagged.filter((s) => !s.supplierOutOfStock && !((lines[s.id]?.qty ?? 0) > 0));
 
   // Chỉ hiện những phân loại brand này có hàng; "Chưa phân loại" luôn xếp cuối.
   const brandCategories = useMemo(() => {
@@ -143,9 +156,10 @@ function CatalogBody({
     return brandSkus.filter(
       (s) =>
         (!q || itemName(s).toLowerCase().includes(q) || s.code.toLowerCase().includes(q)) &&
-        !(mode === "order" && hideOut && s.supplierOutOfStock && !((lines[s.id]?.qty ?? 0) > 0))
+        !(mode === "order" && hideOut && s.supplierOutOfStock && !((lines[s.id]?.qty ?? 0) > 0)) &&
+        !(mode === "order" && onlyFlagged && !s.stockLevel && !((lines[s.id]?.qty ?? 0) > 0))
     );
-  }, [brandSkus, query, mode, hideOut, lines]);
+  }, [brandSkus, query, mode, hideOut, onlyFlagged, lines]);
 
   // Chia theo phân loại để lướt nhanh: đang chọn một phân loại thì chỉ còn nhóm đó.
   const groups = useMemo(() => {
@@ -214,6 +228,50 @@ function CatalogBody({
         toast.error("Không lưu được tình trạng hàng");
       }
     });
+  }
+
+  function setLevel(ids: string[], level: StockLevel | null) {
+    if (ids.length === 0) return;
+    const at = new Date().toISOString();
+    const before = new Map(items.filter((s) => ids.includes(s.id)).map((s) => [s.id, s]));
+    setItems((prev) =>
+      prev.map((s) =>
+        ids.includes(s.id)
+          ? { ...s, stockLevel: level, stockCheckAt: level ? at : null, stockCheckBy: level ? s.stockCheckBy : null }
+          : s
+      )
+    );
+    startTransition(async () => {
+      try {
+        await setSkusStockLevel(ids, level);
+      } catch {
+        setItems((prev) => prev.map((s) => before.get(s.id) ?? s));
+        toast.error("Không lưu được tình trạng kho");
+      }
+    });
+  }
+
+  // Đưa mọi mã kho báo cạn/hết vào đơn đang soạn: 1 thùng nếu mã có quy cách
+  // thùng, không thì 1 cái — chủ chỉnh lại số rồi bấm Lưu đợt order.
+  function addFlaggedToOrder() {
+    if (flaggedToAdd.length === 0) return;
+    setDrafts((prev) => {
+      const brandLines = { ...(prev[brandId] ?? {}) };
+      for (const s of flaggedToAdd) {
+        brandLines[s.id] = {
+          qty: 1,
+          unit: s.unitsPerCase > 1 ? "CASE" : "UNIT",
+          note: brandLines[s.id]?.note ?? "",
+        };
+      }
+      const next = { ...prev, [brandId]: brandLines };
+      saveDrafts(next);
+      return next;
+    });
+    const skipped = brandFlagged.filter((s) => s.supplierOutOfStock).length;
+    toast.success(
+      `Đã thêm ${flaggedToAdd.length} mã vào đơn` + (skipped ? ` (bỏ ${skipped} mã hãng đang hết)` : "")
+    );
   }
 
   function applySupplierList(availableIds: string[], outIds: string[]) {
@@ -296,6 +354,10 @@ function CatalogBody({
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
         {brands.map((b) => {
           const count = Object.values(drafts[b.id] ?? {}).filter((l) => l.qty > 0).length;
+          const flagged =
+            mode === "order" || mode === "check"
+              ? flaggedCount(items.filter((s) => s.brandId === b.id))
+              : 0;
           return (
             <Button
               key={b.id}
@@ -309,8 +371,18 @@ function CatalogBody({
               }}
             >
               {b.name}
+              {flagged > 0 && (
+                <span
+                  className="rounded-full bg-destructive px-1.5 text-xs text-white"
+                  title={`Kho báo ${flagged} mã cạn/hết`}
+                >
+                  {flagged}
+                </span>
+              )}
               {count > 0 && (
-                <span className="rounded-full bg-amber-500 px-1.5 text-xs text-white">{count}</span>
+                <span className="rounded-full bg-amber-500 px-1.5 text-xs text-white" title={`${count} món đang chọn`}>
+                  {count}
+                </span>
               )}
             </Button>
           );
@@ -322,6 +394,7 @@ function CatalogBody({
           {(
             [
               ["order", "Đặt hàng", ShoppingCart],
+              ["check", "Kiểm kho", ClipboardCheck],
               ["stock", "Tình trạng hãng", PackageCheck],
               ["sort", "Sắp xếp", ArrowUpDown],
             ] as const
@@ -364,6 +437,41 @@ function CatalogBody({
           </label>
         )}
       </div>
+
+      {mode === "order" && brandFlagged.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+          <p className="flex-1">
+            Kho báo <b className="tabular-nums">{brandFlagged.length}</b> mã cần order
+            {lowCount > 0 && lowCount < brandFlagged.length && (
+              <span className="text-muted-foreground">
+                {" "}
+                ({brandFlagged.length - lowCount} hết, {lowCount} cạn)
+              </span>
+            )}
+          </p>
+          <label className="inline-flex items-center gap-2 text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={onlyFlagged}
+              onChange={(e) => setOnlyFlagged(e.target.checked)}
+              className="h-4 w-4 accent-primary"
+            />
+            Chỉ xem mã này
+          </label>
+          <Button size="sm" disabled={flaggedToAdd.length === 0} onClick={addFlaggedToOrder}>
+            <ListPlus className="h-4 w-4" />
+            {flaggedToAdd.length > 0 ? `Thêm ${flaggedToAdd.length} mã vào đơn` : "Đã thêm vào đơn"}
+          </Button>
+        </div>
+      )}
+
+      {mode === "check" && (
+        <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+          Đi kiểm kho, mã nào sắp hết bấm <b className="text-amber-600">Cạn</b>, hết hẳn bấm{" "}
+          <b className="text-destructive">Hết</b> — lưu ngay, chủ sẽ thấy ở chế độ Đặt hàng. Mã đã đưa vào
+          đợt order tự bỏ đánh dấu và hiện <b>Đang về</b>.
+        </p>
+      )}
 
       {mode === "sort" && (
         <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
@@ -434,6 +542,7 @@ function CatalogBody({
                   line={lines[s.id]}
                   onChange={(patch) => updateLine(s.id, patch)}
                   onStock={(out) => setStock([s.id], out)}
+                  onLevel={(level) => setLevel([s.id], level)}
                   onZoom={() => setZoom(s)}
                 />
               ))}
@@ -472,6 +581,27 @@ function CatalogBody({
           </Button>
         </div>
       </div>
+      )}
+
+      {mode === "check" && brand && (
+        <div className="fixed inset-x-3 bottom-[3.75rem] z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur md:right-6 md:bottom-4 md:left-[15.5rem]">
+          <p className="text-sm text-muted-foreground">
+            {brand.name}: <b className="text-foreground tabular-nums">{brandFlagged.length - lowCount}</b> hết ·{" "}
+            <b className="text-foreground tabular-nums">{lowCount}</b> cạn
+            <span className="block text-xs">Toàn kho: {totalFlagged} mã cần order</span>
+          </p>
+          <Button
+            variant="ghost"
+            disabled={brandFlagged.length === 0 || isPending}
+            onClick={() => {
+              if (confirm(`Bỏ đánh dấu ${brandFlagged.length} mã của ${brand.name}?`)) {
+                setLevel(brandFlagged.map((s) => s.id), null);
+              }
+            }}
+          >
+            Bỏ hết đánh dấu
+          </Button>
+        </div>
       )}
 
       {mode === "stock" && brand && (
@@ -546,6 +676,7 @@ function SkuCard({
   line,
   onChange,
   onStock,
+  onLevel,
   onZoom,
 }: {
   sku: CatalogSku;
@@ -553,6 +684,7 @@ function SkuCard({
   line?: Line;
   onChange: (patch: Partial<Line>) => void;
   onStock: (outOfStock: boolean) => void;
+  onLevel: (level: StockLevel | null) => void;
   onZoom: () => void;
 }) {
   const qty = line?.qty ?? 0;
@@ -568,7 +700,9 @@ function SkuCard({
         "grid grid-cols-[6rem_minmax(0,1fr)] gap-3 rounded-xl border bg-card p-3 transition-colors",
         on && mode === "order" && "border-primary ring-1 ring-primary",
         out && mode === "order" && !on && "opacity-55",
-        out && on && mode === "order" && "border-amber-500 ring-amber-500"
+        out && on && mode === "order" && "border-amber-500 ring-amber-500",
+        mode === "check" && sku.stockLevel === "OUT" && "border-destructive ring-1 ring-destructive",
+        mode === "check" && sku.stockLevel === "LOW" && "border-amber-500 ring-1 ring-amber-500"
       )}
     >
       {sku.imageUrl ? (
@@ -594,6 +728,25 @@ function SkuCard({
                 Hãng hết{sku.supplierStockAt ? ` · ${formatDay(sku.supplierStockAt)}` : ""}
               </span>
             )}
+            {sku.stockLevel && (
+              <span
+                title={sku.stockCheckBy ? `${sku.stockCheckBy} kiểm` : undefined}
+                className={cn(
+                  "rounded px-1.5 py-0.5 font-sans font-medium",
+                  sku.stockLevel === "OUT"
+                    ? "bg-destructive text-white"
+                    : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                )}
+              >
+                Kho {sku.stockLevel === "OUT" ? "hết" : "cạn"}
+                {sku.stockCheckAt ? ` · ${formatDay(sku.stockCheckAt)}` : ""}
+              </span>
+            )}
+            {sku.pendingOrderAt && (
+              <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-sans font-medium text-sky-700 dark:text-sky-400">
+                <Truck className="h-3 w-3" /> Đang về · đặt {formatDay(sku.pendingOrderAt)}
+              </span>
+            )}
           </p>
           <p className="leading-snug font-semibold">{itemName(sku)}</p>
           {sku.unitsPerCase > 1 && (
@@ -601,7 +754,30 @@ function SkuCard({
           )}
         </div>
 
-        {mode === "stock" ? (
+        {mode === "check" ? (
+          <div className="flex w-fit rounded-lg border p-0.5" role="group" aria-label={`Tồn kho ${sku.name}`}>
+            {(
+              [
+                [null, "Đủ", "bg-emerald-600 text-white"],
+                ["LOW", "Cạn", "bg-amber-500 text-white"],
+                ["OUT", "Hết", "bg-destructive text-white"],
+              ] as const
+            ).map(([v, label, activeClass]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={sku.stockLevel === v}
+                onClick={() => sku.stockLevel !== v && onLevel(v)}
+                className={cn(
+                  "min-w-14 rounded-md px-3 py-1.5 text-sm",
+                  sku.stockLevel === v ? activeClass : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : mode === "stock" ? (
           <div className="flex w-fit rounded-lg border p-0.5" role="group" aria-label={`Tình trạng ${sku.name} bên hãng`}>
             {([false, true] as const).map((v) => (
               <button

@@ -85,6 +85,12 @@ model Sku {
   // không phải tồn kho của mình. supplierStockAt = lúc cập nhật gần nhất.
   supplierOutOfStock Boolean   @default(false)
   supplierStockAt    DateTime?
+  // Tồn kho của mình do nhân viên kiểm kho đánh dấu (chế độ "Kiểm kho" ở
+  // Order theo hình): "LOW" = sắp hết, "OUT" = hết; null = đủ / chưa kiểm.
+  // Tự xoá khi mã được đưa vào một đợt order, để lần kiểm sau bắt đầu lại.
+  stockLevel         String?
+  stockCheckAt       DateTime?
+  stockCheckBy       String?
   isQuickCreate  Boolean   @default(false)
   // Có ảnh hay không + mốc đổi ảnh gần nhất (dùng làm ?v= để trình duyệt
   // cache lâu mà đổi ảnh vẫn thấy ngay). Ảnh nằm ở bảng SkuImage riêng để

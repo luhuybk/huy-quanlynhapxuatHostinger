@@ -72,7 +72,7 @@ export async function createVnOrder(formData: FormData) {
     // đếm ra cùng một số thứ tự.
     const code = await generateVnOrderCode(date, tx);
 
-    return tx.vnOrder.create({
+    const order = await tx.vnOrder.create({
       data: {
         code,
         date,
@@ -85,6 +85,16 @@ export async function createVnOrder(formData: FormData) {
       },
       select: { id: true },
     });
+    // Mã đã vào đợt order thì bỏ cờ kiểm kho "cạn/hết": trang Order theo hình
+    // chuyển sang hiện "Đang về" cho tới khi đợt này về kho.
+    const skuIds = items.flatMap((it) => (it.skuId ? [it.skuId] : []));
+    if (skuIds.length > 0) {
+      await tx.sku.updateMany({
+        where: { id: { in: skuIds }, stockLevel: { not: null } },
+        data: { stockLevel: null, stockCheckAt: null, stockCheckBy: null },
+      });
+    }
+    return order;
   });
 
   revalidatePath("/hang-can-order");
