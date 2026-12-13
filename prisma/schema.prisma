@@ -64,23 +64,23 @@ model Brand {
 }
 
 model Sku {
-  id             String    @id @default(cuid())
-  code           String    @unique
-  name           String
+  id                 String    @id @default(cuid())
+  code               String    @unique
+  name               String
   // Size tách riêng khỏi name để mã định danh in ra thống nhất
   // ("1 - AKUMA - Clay - 56") và sau này lọc được theo size. Để trống được,
   // nên dữ liệu cũ (size nằm lẫn trong tên) vẫn chạy bình thường.
-  size           String?
-  brandId        String
-  unitsPerCase   Int       @default(1)
-  supplierId     String?
+  size               String?
+  brandId            String
+  unitsPerCase       Int       @default(1)
+  supplierId         String?
   // Khu vực đang chứa hàng. Đây là *thuộc tính* chứ không phải phần của mã:
   // dời hàng sang khu khác chỉ đổi trường này, code vẫn nguyên nên mọi phiếu
   // nhập/xuất cũ không bị vỡ liên kết.
-  zoneId         String?
+  zoneId             String?
   // Phân loại (Sáp, Xịt phồng, Dưỡng...) dùng chung cho mọi brand. Để trống
   // được: mã chưa phân loại vẫn hiện, chỉ nằm ở nhóm "Chưa phân loại".
-  categoryId     String?
+  categoryId         String?
   // Hãng báo hết hàng (mã này tạm không đặt được). Đây là tình trạng bên hãng,
   // không phải tồn kho của mình. supplierStockAt = lúc cập nhật gần nhất.
   supplierOutOfStock Boolean   @default(false)
@@ -91,13 +91,13 @@ model Sku {
   stockLevel         String?
   stockCheckAt       DateTime?
   stockCheckBy       String?
-  isQuickCreate  Boolean   @default(false)
+  isQuickCreate      Boolean   @default(false)
   // Có ảnh hay không + mốc đổi ảnh gần nhất (dùng làm ?v= để trình duyệt
   // cache lâu mà đổi ảnh vẫn thấy ngay). Ảnh nằm ở bảng SkuImage riêng để
   // các truy vấn sku.findMany() khắp nơi không kéo theo cả file ảnh.
-  imageUpdatedAt DateTime?
-  sortOrder      Int       @default(0)
-  createdAt      DateTime  @default(now())
+  imageUpdatedAt     DateTime?
+  sortOrder          Int       @default(0)
+  createdAt          DateTime  @default(now())
 
   brand        Brand             @relation(fields: [brandId], references: [id])
   supplier     Supplier?         @relation(fields: [supplierId], references: [id])
@@ -301,4 +301,13 @@ model ChinaOrderItem {
 
   @@index([ordered])
   @@index([arrived])
+}
+
+// Tồn đếm tay cho tab tạm "Trữ Tết 2027" (Hàng cần order). Khoá = tên mã trong
+// lib/tet-2027.ts, "__nuoc_hoa_mini__" cho nước hoa tặng mỗi đơn. Xoá sau Tết.
+model TetPlanStock {
+  key       String   @id
+  stock     Int
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

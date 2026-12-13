@@ -28,7 +28,7 @@ export default async function OrderPage({
   const session = await auth();
   const role = session?.user.role ?? "SHARED";
 
-  const [chinaItems, vnOrders, brands, skus] = await Promise.all([
+  const [chinaItems, vnOrders, brands, skus, tetStocks] = await Promise.all([
     getChinaOrderItems(),
     getVnOrders(filters),
     prisma.brand.findMany({ orderBy: { name: "asc" } }),
@@ -39,6 +39,7 @@ export default async function OrderPage({
         zone: { select: { code: true, color: true } },
       },
     }),
+    prisma.tetPlanStock.findMany(),
   ]);
 
   const skuOptions = skus.map((s) => ({
@@ -90,7 +91,14 @@ export default async function OrderPage({
         </TabsContent>
 
         <TabsContent value="tet" className="mt-4">
-          <Tet2027Plan />
+          <Tet2027Plan
+            saved={tetStocks.map((s) => ({
+              key: s.key,
+              stock: s.stock,
+              updatedBy: s.updatedBy,
+              updatedAt: s.updatedAt.toISOString(),
+            }))}
+          />
         </TabsContent>
       </Tabs>
     </div>
