@@ -11,6 +11,7 @@ import { ChinaOrderList } from "@/components/china-order-list";
 import { VnOrderForm } from "@/components/vn-order-form";
 import { VnOrderList } from "@/components/vn-order-list";
 import { VnOrderFilters } from "@/components/vn-order-filters";
+import { Tet2027Plan } from "@/components/tet-2027-plan";
 import {
   Tabs,
   TabsContent,
@@ -58,10 +59,12 @@ export default async function OrderPage({
       <h1 className="text-2xl font-semibold">Hàng cần order</h1>
 
       {/* ?tab=china để trang Tổng quan mở thẳng tab hàng Trung. */}
-      <Tabs defaultValue={filters.tab === "china" ? "china" : "vn"}>
+      <Tabs defaultValue={filters.tab === "china" ? "china" : filters.tab === "tet" ? "tet" : "vn"}>
         <TabsList>
           <TabsTrigger value="vn">Hàng Việt Nam</TabsTrigger>
           <TabsTrigger value="china">Hàng Trung</TabsTrigger>
+          {/* Tab tạm thời cho mùa Tết 2027, xoá sau Tết. */}
+          <TabsTrigger value="tet">Trữ Tết 2027</TabsTrigger>
         </TabsList>
 
         <TabsContent value="vn" className="mt-4 flex flex-col gap-4">
@@ -84,6 +87,10 @@ export default async function OrderPage({
 
         <TabsContent value="china" className="mt-4">
           <ChinaOrderList role={role} items={chinaItems} />
+        </TabsContent>
+
+        <TabsContent value="tet" className="mt-4">
+          <Tet2027Plan />
         </TabsContent>
       </Tabs>
     </div>
