@@ -282,7 +282,7 @@ export function Tet2027Plan({ saved }: { saved: Saved[] }) {
 
       <div className="grid gap-4 2xl:grid-cols-2">
         {brands.map((b) => (
-          <div key={b.brand} className="flex flex-col rounded-xl border">
+          <div key={b.brand} className="flex min-w-0 flex-col rounded-xl border">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3">
               <div>
                 <h3 className="text-base font-semibold">{b.brand}</h3>
@@ -308,7 +308,7 @@ export function Tet2027Plan({ saved }: { saved: Saved[] }) {
       </div>
 
       {gifts.length ? (
-        <div className="flex flex-col rounded-xl border">
+        <div className="flex min-w-0 flex-col rounded-xl border">
           <div className="border-b p-3">
             <h3 className="text-base font-semibold">Quà tặng khác</h3>
           </div>
@@ -319,76 +319,132 @@ export function Tet2027Plan({ saved }: { saved: Saved[] }) {
   );
 }
 
-function ItemTable({ items, onSave }: { items: Calc[]; onSave: (key: string, v: string, original: number) => void }) {
+type OnSave = (key: string, v: string, original: number) => void;
+
+function Badges({ r }: { r: Calc }) {
+  if (!r.edited && !r.counted && !r.supplierOut) return null;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] text-sm">
-        <thead>
-          <tr className="text-left text-muted-foreground">
-            <th className="px-3 py-2 font-medium">Sản phẩm</th>
-            <th className="px-2 py-2 text-right font-medium">Tồn (sửa được)</th>
-            <th className="px-2 py-2 text-right font-medium">Hết khoảng</th>
-            <th className="px-2 py-2 text-right font-medium">Gấp</th>
-            <th className="px-3 py-2 text-right font-medium">Tổng đặt</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((r) => (
-            <tr key={r.name} className="border-t align-top">
-              <td className="px-3 py-2">
-                <div className="font-medium">{r.name === "Quà tăng 1" ? "Quà tặng 1 (gói quà)" : r.name}</div>
-                <div className="mt-0.5 flex flex-wrap gap-1">
-                  {r.edited ? (
-                    <Badge variant="secondary">
-                      {r.edited.updatedBy ?? "Đã"} sửa tồn {ddmm(r.edited.updatedAt)}
-                    </Badge>
-                  ) : r.counted ? (
-                    <Badge variant="secondary">Kho đếm 12/12</Badge>
-                  ) : null}
-                  {r.supplierOut ? <Badge variant="destructive">Hãng báo hết</Badge> : null}
-                </div>
-              </td>
-              <td className="px-2 py-2 text-right">
-                <div className="flex items-center justify-end gap-1">
-                  {r.edited ? (
-                    <button
-                      type="button"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-                      title="Quay về số gốc"
-                      aria-label={`Quay về tồn gốc – ${r.name}`}
-                      onClick={() => onSave(r.name, "", r.stock)}
-                    >
-                      <Undo2 className="h-4 w-4" />
-                    </button>
-                  ) : null}
-                  <StockInput
-                    className={`h-9 w-24 text-right text-base ${r.edited ? "border-primary" : ""}`}
-                    value={r.have}
-                    ariaLabel={`Tồn – ${r.name}`}
-                    onCommit={(v) => onSave(r.name, v, r.stock)}
-                  />
-                </div>
-                {r.edited ? <div className="mt-0.5 text-xs text-muted-foreground">gốc {n(r.stock)}</div> : null}
-              </td>
-              <td
-                className={`px-2 py-2 text-right ${hot(r.outBy) ? "font-medium text-red-600 dark:text-red-400" : "text-muted-foreground"}`}
-              >
-                {r.outBy ?? "sau Tết"}
-              </td>
-              <td className="px-2 py-2 text-right tabular-nums">{r.urgent ? n(r.urgent) : "–"}</td>
-              <td className="px-3 py-2 text-right">
-                <b className="tabular-nums">{r.need ? n(r.need) : "–"}</b>
+    <div className="mt-0.5 flex flex-wrap gap-1">
+      {r.edited ? (
+        <Badge variant="secondary">
+          {r.edited.updatedBy ?? "Đã"} sửa tồn {ddmm(r.edited.updatedAt)}
+        </Badge>
+      ) : r.counted ? (
+        <Badge variant="secondary">Kho đếm 12/12</Badge>
+      ) : null}
+      {r.supplierOut ? <Badge variant="destructive">Hãng báo hết</Badge> : null}
+    </div>
+  );
+}
+
+function StockCell({ r, onSave, align }: { r: Calc; onSave: OnSave; align: "start" | "end" }) {
+  return (
+    <>
+      <div className={`flex items-center gap-1 ${align === "end" ? "justify-end" : ""}`}>
+        <StockInput
+          className={`h-9 w-24 text-right text-base ${r.edited ? "border-primary" : ""}`}
+          value={r.have}
+          ariaLabel={`Tồn – ${r.name}`}
+          onCommit={(v) => onSave(r.name, v, r.stock)}
+        />
+        {r.edited ? (
+          <button
+            type="button"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+            title="Quay về số gốc"
+            aria-label={`Quay về tồn gốc – ${r.name}`}
+            onClick={() => onSave(r.name, "", r.stock)}
+          >
+            <Undo2 className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+      {r.edited ? <div className="mt-0.5 text-xs text-muted-foreground">gốc {n(r.stock)}</div> : null}
+    </>
+  );
+}
+
+const outClass = (r: Calc) =>
+  hot(r.outBy) ? "font-medium text-red-600 dark:text-red-400" : "text-muted-foreground";
+const label = (r: Calc) => (r.name === "Quà tăng 1" ? "Quà tặng 1 (gói quà)" : r.name);
+
+function ItemTable({ items, onSave }: { items: Calc[]; onSave: OnSave }) {
+  return (
+    <>
+      {/* Điện thoại: mỗi mã một thẻ, không phải kéo ngang. */}
+      <ul className="lg:hidden">
+        {items.map((r) => (
+          <li key={r.name} className="border-t p-3 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-medium">{label(r)}</div>
+                <Badges r={r} />
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="text-xs text-muted-foreground">Tổng đặt</div>
+                <b className="text-lg tabular-nums">{r.need ? n(r.need) : "–"}</b>
                 {r.cases ? (
                   <div className="text-xs text-muted-foreground">
                     ≈ {r.cases} thùng × {r.unitsPerCase}
                   </div>
                 ) : null}
-              </td>
+              </div>
+            </div>
+            <div className="mt-2 flex items-start gap-4">
+              <div>
+                <div className="mb-0.5 text-xs text-muted-foreground">Tồn (sửa được)</div>
+                <StockCell r={r} onSave={onSave} align="start" />
+              </div>
+              <div>
+                <div className="mb-0.5 text-xs text-muted-foreground">Hết khoảng</div>
+                <div className={`flex h-9 items-center ${outClass(r)}`}>{r.outBy ?? "sau Tết"}</div>
+              </div>
+              <div>
+                <div className="mb-0.5 text-xs text-muted-foreground">Gấp</div>
+                <div className="flex h-9 items-center tabular-nums">{r.urgent ? n(r.urgent) : "–"}</div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div className="hidden overflow-x-auto lg:block">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="whitespace-nowrap text-left text-muted-foreground">
+              <th className="px-3 py-2 font-medium">Sản phẩm</th>
+              <th className="px-2 py-2 text-right font-medium">Tồn (sửa được)</th>
+              <th className="px-2 py-2 text-right font-medium">Hết khoảng</th>
+              <th className="px-2 py-2 text-right font-medium">Gấp</th>
+              <th className="px-3 py-2 text-right font-medium">Tổng đặt</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {items.map((r) => (
+              <tr key={r.name} className="border-t align-top">
+                <td className="px-3 py-2">
+                  <div className="font-medium">{label(r)}</div>
+                  <Badges r={r} />
+                </td>
+                <td className="px-2 py-2 text-right">
+                  <StockCell r={r} onSave={onSave} align="end" />
+                </td>
+                <td className={`px-2 py-2 text-right ${outClass(r)}`}>{r.outBy ?? "sau Tết"}</td>
+                <td className="px-2 py-2 text-right tabular-nums">{r.urgent ? n(r.urgent) : "–"}</td>
+                <td className="px-3 py-2 text-right">
+                  <b className="tabular-nums">{r.need ? n(r.need) : "–"}</b>
+                  {r.cases ? (
+                    <div className="whitespace-nowrap text-xs text-muted-foreground">
+                      ≈ {r.cases} thùng × {r.unitsPerCase}
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
